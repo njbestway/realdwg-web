@@ -1,5 +1,6 @@
 import { AcCmColor } from '@mlightcad/common'
 import {
+  AcGeArea2d,
   AcGeCircArc2d,
   AcGeEllipseArc2d,
   AcGeLine2d,
@@ -7,7 +8,8 @@ import {
   AcGeMatrix3d,
   AcGePoint2d,
   AcGePolyline2d,
-  AcGeSpline3d
+  AcGeSpline3d,
+  AcGeVector3d
 } from '@mlightcad/geometry-engine'
 
 import { acdbHostApplicationServices, AcDbDxfFiler } from '../src/base'
@@ -687,6 +689,100 @@ describe('AcDbHatch', () => {
     expect(multiDraw.entities).toHaveLength(2)
   })
 
+  it('converts negative-Z hatch boundaries from OCS to WCS before drawing', () => {
+    createWorkingDb()
+    const hatch = new AcDbHatch()
+    hatch.patternName = HATCH_PATTERN_SOLID
+    hatch.normal = new AcGeVector3d(0, 0, -1)
+    hatch.add(createRectLoop(-10, 0, 5, 5))
+
+    const renderer = {
+      subEntityTraits: {} as Record<string, unknown>,
+      area: jest.fn((area: unknown) => ({ kind: 'area', area })),
+      group: jest.fn()
+    }
+
+    hatch.subWorldDraw(renderer as never)
+
+    const drawnArea = renderer.area.mock.calls[0][0] as AcGeArea2d
+    const extents = hatch.geometricExtents
+    expect(drawnArea.box.min.x).toBeCloseTo(extents.min.x)
+    expect(drawnArea.box.max.x).toBeCloseTo(extents.max.x)
+    expect([drawnArea.box.min.x, drawnArea.box.max.x]).toEqual([5, 10])
+  })
+
+  it('draws near-+Z full-circle hatches without Illegal Parameters', () => {
+    createWorkingDb()
+    const hatch = new AcDbHatch()
+    hatch.patternName = HATCH_PATTERN_SOLID
+    // DWG normals are often not exactly (0,0,1).
+    hatch.normal = new AcGeVector3d(
+      -1.9124799122417297e-18,
+      1.912479912197254e-18,
+      1
+    )
+    hatch.add(
+      new AcGeLoop2d([
+        new AcGeCircArc2d(
+          { x: 10, y: 20 },
+          0.3888,
+          4.915228842761202,
+          4.915228842761206,
+          false
+        )
+      ])
+    )
+
+    const renderer = {
+      subEntityTraits: {} as Record<string, unknown>,
+      area: jest.fn((area: unknown) => ({ kind: 'area', area })),
+      group: jest.fn()
+    }
+
+    expect(() => hatch.subWorldDraw(renderer as never)).not.toThrow()
+    expect(renderer.area).toHaveBeenCalledTimes(1)
+    const drawnArea = renderer.area.mock.calls[0][0] as AcGeArea2d
+    expect(drawnArea.box.min.x).toBeCloseTo(10 - 0.3888, 6)
+    expect(drawnArea.box.max.x).toBeCloseTo(10 + 0.3888, 6)
+  })
+
+  it('converts negative-Z hatch pattern lines to WCS without mutating the hatch', () => {
+    createWorkingDb()
+    const hatch = new AcDbHatch()
+    hatch.normal = new AcGeVector3d(0, 0, -1)
+    hatch.definitionLines.push({
+      angle: Math.PI / 6,
+      base: { x: -10, y: 2 },
+      offset: { x: 0, y: 4 },
+      dashLengths: [2, -1]
+    })
+    hatch.add(createRectLoop(-10, 0, 5, 5))
+
+    const renderer = {
+      subEntityTraits: {} as Record<string, unknown>,
+      area: jest.fn((area: unknown) => ({ kind: 'area', area })),
+      group: jest.fn()
+    }
+
+    hatch.subWorldDraw(renderer as never)
+
+    const fillType = renderer.subEntityTraits.fillType as {
+      patternAngle: number
+      definitionLines: Array<{
+        angle: number
+        base: { x: number; y: number }
+        offset: { x: number; y: number }
+        dashLengths: number[]
+      }>
+    }
+    expect(fillType.patternAngle).toBe(0)
+    expect(fillType.definitionLines[0].angle).toBeCloseTo((5 * Math.PI) / 6)
+    expect(fillType.definitionLines[0].base).toMatchObject({ x: 10, y: 2 })
+    expect(fillType.definitionLines[0].offset).toMatchObject({ x: 0, y: 4 })
+    expect(fillType.definitionLines[0].dashLengths).toEqual([2, -1])
+    expect(hatch.definitionLines[0].base).toMatchObject({ x: -10, y: 2 })
+  })
+
   it('reuses and invalidates cached areasFromLoops across draw and mutations', () => {
     const hatch = new AcDbHatch()
     hatch.patternName = HATCH_PATTERN_SOLID
@@ -947,6 +1043,20 @@ describe('AcDbHatch', () => {
     expect(collapsed.closed).toBe(true)
     hatch.add(new AcGeLoop2d([collapsed]))
 
+    // DWG float noise on a full-ellipse edge (start≈end) must still restore
+    // a 360° span via the tolerant closed check.
+    const noisyFull = new AcGeEllipseArc2d(
+      { x: 50, y: 5 },
+      4,
+      2,
+      4.915228842761202,
+      4.915228842761206,
+      false,
+      0
+    )
+    expect(noisyFull.closed).toBe(true)
+    hatch.add(new AcGeLoop2d([noisyFull]))
+
     // Genuine partial ellipse must stay untouched.
     hatch.add(
       new AcGeLoop2d([
@@ -974,6 +1084,16 @@ describe('AcDbHatch', () => {
     const collapsedAngles = dxf.match(/\n50\n45\n51\n([^\n]+)\n/)
     expect(collapsedAngles).not.toBeNull()
     expect(Number(collapsedAngles![1])).toBeCloseTo(405, 6)
+    // Noisy full ellipse: restore start°..(start°+360°) rather than a
+    // degenerate near-zero sweep.
+    const noisyStartDeg = (noisyFull.startAngle * 180) / Math.PI
+    const anglePairs = [...dxf.matchAll(/\n50\n([^\n]+)\n51\n([^\n]+)\n/g)]
+    const noisyPair = anglePairs.find(
+      ([, start, end]) =>
+        Math.abs(Number(start) - noisyStartDeg) < 1e-6 &&
+        Math.abs(Number(end) - (noisyStartDeg + 360)) < 1e-4
+    )
+    expect(noisyPair).toBeDefined()
   })
 
   it('dxfInFields reads gradient colors, name, angle (radians), and tint', () => {
