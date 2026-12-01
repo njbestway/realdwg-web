@@ -329,6 +329,10 @@ describe('AcDbSysVarManager', () => {
     expect(manager.getDescriptor(AcDbSystemVariables.LAYOUTTAB)?.isDbVar).toBe(
       false
     )
+    expect(manager.getDefaultValue(AcDbSystemVariables.STATUSBAR)).toBe(1)
+    expect(manager.getDescriptor(AcDbSystemVariables.STATUSBAR)?.isDbVar).toBe(
+      false
+    )
     expect(manager.getDefaultValue(AcDbSystemVariables.PROJMODE)).toBe(1)
     expect(manager.getDefaultValue(AcDbSystemVariables.UCSAXISANG)).toBe(90)
     expect(manager.getDefaultValue(AcDbSystemVariables.UCSBASE)).toBe('')
@@ -397,6 +401,29 @@ describe('AcDbSysVarManager', () => {
 
     manager.setLoginName('alice')
     expect(manager.getVar(AcDbSystemVariables.LOGINNAME, db)).toBe('alice')
+  })
+
+  it('exposes read-only RIBBONSTATE for the session', () => {
+    const db = new AcDbDatabase()
+    const manager = AcDbSysVarManager.instance()
+    const previous = manager.getVar(AcDbSystemVariables.RIBBONSTATE, db) as number
+
+    expect(manager.getVar(AcDbSystemVariables.RIBBONSTATE, db)).toBe(1)
+    expect(manager.getDescriptor(AcDbSystemVariables.RIBBONSTATE)?.isDbVar).toBe(
+      false
+    )
+    expect(manager.getDescriptor(AcDbSystemVariables.RIBBONSTATE)?.readOnly).toBe(
+      true
+    )
+    expect(() =>
+      manager.setVar(AcDbSystemVariables.RIBBONSTATE, 0, db)
+    ).toThrow(/read-only/i)
+
+    manager.setRibbonState(0)
+    expect(manager.getVar(AcDbSystemVariables.RIBBONSTATE, db)).toBe(0)
+    manager.setRibbonState(1)
+    expect(manager.getVar(AcDbSystemVariables.RIBBONSTATE, db)).toBe(1)
+    manager.setRibbonState(previous)
   })
 
   it('registers DWG Compare system variables with AutoCAD defaults and ranges', () => {
@@ -505,6 +532,34 @@ describe('AcDbSysVarManager', () => {
     )
 
     manager.setVar(AcDbSystemVariables.LAYOUTTAB, oldLayoutTab, db)
+  })
+
+  it('registers STATUSBAR with AutoCAD defaults and ranges', () => {
+    const db = new AcDbDatabase()
+    const manager = AcDbSysVarManager.instance()
+    const oldStatusBar = manager.getVar(
+      AcDbSystemVariables.STATUSBAR,
+      db
+    ) as number
+
+    expect(manager.getVar(AcDbSystemVariables.STATUSBAR, db)).toBe(1)
+    expect(manager.getDescriptor(AcDbSystemVariables.STATUSBAR)?.isDbVar).toBe(
+      false
+    )
+
+    manager.setVar(AcDbSystemVariables.STATUSBAR, 0, db)
+    expect(manager.getVar(AcDbSystemVariables.STATUSBAR, db)).toBe(0)
+    manager.setVar(AcDbSystemVariables.STATUSBAR, 1, db)
+    expect(manager.getVar(AcDbSystemVariables.STATUSBAR, db)).toBe(1)
+
+    expect(() => manager.setVar(AcDbSystemVariables.STATUSBAR, 2, db)).toThrow(
+      'Invalid STATUSBAR value! Valid range is 0 to 1.'
+    )
+    expect(() => manager.setVar(AcDbSystemVariables.STATUSBAR, -1, db)).toThrow(
+      'Invalid STATUSBAR value! Valid range is 0 to 1.'
+    )
+
+    manager.setVar(AcDbSystemVariables.STATUSBAR, oldStatusBar, db)
   })
 
   it('registers fillet/chamfer system variables with AutoCAD defaults and ranges', () => {
