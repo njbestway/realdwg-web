@@ -59,6 +59,7 @@ import {
   AcDbShape,
   AcDbSolid,
   AcDbSpline,
+  AcDbSubDMesh,
   AcDbTable,
   AcDbTableCell,
   AcDbText,
@@ -88,6 +89,7 @@ import type {
   Dwg3dFaceEntity,
   DwgAlignedDimensionEntity,
   DwgAngularDimensionEntity,
+  DwgArcAlignedTextEntity,
   DwgArcEdge,
   DwgArcEntity,
   DwgAttdefEntity,
@@ -107,6 +109,7 @@ import type {
   DwgLineEdge,
   DwgLineEntity,
   DwgLWPolylineEntity,
+  DwgMeshEntity,
   DwgMLineEntity,
   DwgMTextEntity,
   DwgMultiLeaderEntity,
@@ -228,43 +231,6 @@ function isRotatedLinearDimension(
   return false
 }
 
-/**
- * Arc-aligned text. libredwg-web 0.7.x recognizes `DWG_TYPE_ARCALIGNEDTEXT`
- * but does not decode its fields (the file open reports an unhandled class),
- * so this shape is only produced once that decoder fills the entity.
- */
-interface DwgArcAlignedTextEntity extends DwgEntity {
-  type: 'ARCALIGNEDTEXT'
-  text: string
-  textSize: number
-  xScale: number
-  characterSpacing: number
-  styleName: string
-  fontName: string
-  bigFontName: string
-  offsetFromArc: number
-  rightOffset: number
-  leftOffset: number
-  center: { x: number; y: number; z: number }
-  radius: number
-  startAngle: number
-  endAngle: number
-  extrusionDirection: { x: number; y: number; z: number }
-  rawTextColor: number
-  characterSet: number
-  pitchAndFamily: number
-  isShx: boolean
-  isBold: boolean
-  isItalic: boolean
-  isUnderlined: boolean
-  alignment: number
-  isReverse: boolean
-  wizardFlag: number
-  textPosition: number
-  textDirection: number
-  arcHandle: string
-}
-
 type ParsedMLeaderBreak = {
   index?: number
   start: AcGePoint3dLike
@@ -340,6 +306,8 @@ export class AcDbEntityConverter {
       return this.convertMLeader(entity as DwgMultiLeaderEntity)
     } else if (entity.type == 'POINT') {
       return this.convertPoint(entity as DwgPointEntity)
+    } else if (entity.type == 'MESH') {
+      return this.convertMesh(entity as DwgMeshEntity)
     } else if (entity.type == 'POLYLINE2D') {
       return this.convertPolyline2d(entity as DwgPolyline2dEntity)
     } else if (entity.type == 'POLYLINE3D') {
@@ -655,6 +623,10 @@ export class AcDbEntityConverter {
       }
       return dbPolyline
     }
+  }
+
+  private convertMesh(mesh: DwgMeshEntity) {
+    return new AcDbSubDMesh(mesh.vertices, mesh.faces, mesh.subdivisionLevel)
   }
 
   private convertPolyline3d(polyline: DwgPolyline3dEntity) {
@@ -1123,9 +1095,6 @@ export class AcDbEntityConverter {
     dbEntity.textRightAttachmentType = mleader.textRightAttachmentType
     dbEntity.textAngleType = mleader.textAngleType
     dbEntity.textAlignmentType = mleader.textAlignmentType
-    if (mleader.textColor != null) {
-      dbEntity.textColor = this.convertMLeaderEntityColor(mleader.textColor)
-    }
     dbEntity.textFrameEnabled = mleader.textFrameEnabled
     dbEntity.landingGap = mleader.landingGap
     dbEntity.textAttachment = mleader.textAttachment
@@ -1239,6 +1208,8 @@ export class AcDbEntityConverter {
       ]) ?? this.readString(raw, ['textStyleName', 'textStyle', 'styleName'])
     if (textStyleName) dbEntity.textStyleName = textStyleName
 
+    // Prefer CONTEXT / nested MTEXT height. Do not fall back to arrowheadSize
+    // or contentScale — those are unrelated and freeze wrong glyph sizes.
     const textHeight =
       this.readPositiveNumber(rawTextContentRecord ?? {}, [
         'textHeight',
@@ -1248,8 +1219,7 @@ export class AcDbEntityConverter {
         'textHeight',
         'mtextHeight',
         'textContentHeight'
-      ]) ??
-      this.readPositiveNumber(raw, ['arrowheadSize', 'contentScale'])
+      ])
     if (textHeight != null) dbEntity.textHeight = textHeight
 
     const textWidth =
@@ -1292,17 +1262,24 @@ export class AcDbEntityConverter {
       dbEntity.textRotation = textRotation
     }
 
-    const textDirection = this.readPoint(raw, [
-      'textDirection',
-      'mtextDirection',
-      'textDirectionVector'
-    ])
+    const textDirection =
+      this.readPoint(rawTextContentRecord ?? {}, [
+        'textDirection',
+        'direction'
+      ]) ??
+      this.readPoint(raw, [
+        'textDirection',
+        'mtextDirection',
+        'textDirectionVector'
+      ])
     if (textDirection) dbEntity.textDirection = textDirection
 
-    const textAttachmentPoint = this.readNumber(raw, [
-      'textAttachmentPoint',
-      'attachmentPoint'
-    ])
+    const textAttachmentPoint =
+      this.readNumber(rawTextContentRecord ?? {}, [
+        'textAttachmentPoint',
+        'attachmentPoint'
+      ]) ??
+      this.readNumber(raw, ['textAttachmentPoint', 'attachmentPoint'])
     if (textAttachmentPoint != null && textAttachmentPoint !== 0) {
       dbEntity.textAttachmentPoint =
         textAttachmentPoint as unknown as AcGiMTextAttachmentPoint
@@ -1314,13 +1291,34 @@ export class AcDbEntityConverter {
         textAttachmentDirection as unknown as AcDbMLeaderTextAttachmentDirection
     }
 
-    const textDrawingDirection = this.readNumber(raw, [
-      'textDrawingDirection',
-      'drawingDirection'
-    ])
+    // Rendering reads textDrawingDirection; map CONTEXT/entity flow onto it.
+    const textDrawingDirection =
+      this.readNumber(rawTextContentRecord ?? {}, [
+        'textDrawingDirection',
+        'drawingDirection',
+        'textFlowDirection',
+        'flowDirection'
+      ]) ??
+      this.readNumber(raw, [
+        'textDrawingDirection',
+        'drawingDirection',
+        'textFlowDirection'
+      ]) ??
+      mleader.textFlowDirection
     if (textDrawingDirection != null) {
       dbEntity.textDrawingDirection =
         textDrawingDirection as unknown as AcGiMTextFlowDirection
+    }
+
+    // Prefer nested CONTEXT text colour when present; else entity-tail textColor.
+    const contextTextColor = this.readMLeaderEntityColor(
+      rawTextContentRecord ?? {},
+      ['color', 'textColor']
+    )
+    if (contextTextColor) {
+      dbEntity.textColor = contextTextColor
+    } else if (mleader.textColor != null) {
+      dbEntity.textColor = this.convertMLeaderEntityColor(mleader.textColor)
     }
 
     const text =
@@ -1357,13 +1355,31 @@ export class AcDbEntityConverter {
         const rawBlockColor = this.readMLeaderEntityColor(blockRecord, [
           'color'
         ])
+        // Prefer CONTEXT block colour for both the nested payload and the
+        // entity-level blockContentColor used by style/draw fallbacks.
+        if (rawBlockColor) {
+          dbEntity.blockContentColor = rawBlockColor
+        }
+        // Nested CONTEXT position is preferred; fall back to entity-level
+        // contentBasePosition / textAnchor when LibreDWG omits it.
+        const blockPosition =
+          mleader.blockContent.position ??
+          this.readPoint(blockRecord, ['position', 'location', 'insertionPoint']) ??
+          this.readPoint(raw, [
+            'contentBasePosition',
+            'textAnchor',
+            'textLocation',
+            'textPosition'
+          ]) ??
+          dbEntity.contentBasePosition ??
+          dbEntity.textAnchor
         dbEntity.blockContent = {
           blockContentId,
           normal: this.readPoint(blockRecord, ['normal']),
-          position: mleader.blockContent.position,
+          position: blockPosition,
           scale: this.readPoint(blockRecord, ['scale']),
           rotation: this.readNumber(blockRecord, ['rotation']),
-          color: rawBlockColor,
+          color: rawBlockColor ?? dbEntity.blockContentColor,
           transformationMatrix: Array.isArray(
             mleader.blockContent.transformationMatrix
           )
@@ -1374,6 +1390,15 @@ export class AcDbEntityConverter {
     } else if (this.isValidHandleId(mleader.blockContentId)) {
       dbEntity.blockContent = {
         blockContentId: mleader.blockContentId,
+        position:
+          dbEntity.contentBasePosition ??
+          dbEntity.textAnchor ??
+          this.readPoint(raw, [
+            'contentBasePosition',
+            'textAnchor',
+            'textLocation',
+            'textPosition'
+          ]),
         scale: mleader.blockContentScale,
         rotation: mleader.blockContentRotation,
         color: dbEntity.blockContentColor,
@@ -1657,6 +1682,13 @@ export class AcDbEntityConverter {
       Math.abs(dbViewport.viewHeight - dbViewport.height) < eps
     if (centerAtOrigin && targetAtOrigin && oneToOne) {
       dbViewport.centerPoint.copy(dbViewport.viewCenter)
+    }
+
+    if (viewport.visualStyleId) {
+      dbViewport.visualStyleId = viewport.visualStyleId
+    }
+    if (viewport.renderMode != null) {
+      dbViewport.renderMode = viewport.renderMode
     }
 
     return dbViewport

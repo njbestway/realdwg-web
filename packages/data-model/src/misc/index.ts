@@ -128,6 +128,7 @@ export {
   DEFAULT_MLEADER_STYLE,
   DEFAULT_MLINE_STYLE,
   DEFAULT_TEXT_STYLE,
+  HATCH_BACKGROUND_COLOR_APP,
   HATCH_PATTERN_SOLID,
   acdbIsSolidHatchPatternName,
   HATCH_PATTERN_USER,
@@ -148,6 +149,7 @@ export {
   RAW_COLOR_TYPE_WINDOW_BG,
   acdbDecodeDimStyleColor,
   acdbDecodeMLeaderStyleRawColor,
+  acdbEncodeMLeaderStyleRawColor,
   acdbNormalizeDimStyleColorNumber,
   type AcDbDwgColorLike
 } from './AcDbMLeaderStyleColorCodec.js'
@@ -159,6 +161,11 @@ export {
   acdbDrawTessellateOptions,
   acdbResolveCircleSides
 } from './AcDbDrawTessellate.js'
+export {
+  acdbIs2dWireframeDisplay,
+  acdbIsWireframeVisualStyleType,
+  acdbPreferMeshWireframe
+} from './AcDbVisualStyleDisplay.js'
 export {
   acdbEstimateDatabaseMemory,
   acdbFormatMemoryEstimate
