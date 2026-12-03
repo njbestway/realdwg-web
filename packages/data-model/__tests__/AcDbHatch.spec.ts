@@ -1853,6 +1853,41 @@ describe('AcDbHatch', () => {
       expect(hatch.backgroundColor?.colorIndex).toBe(40)
     })
 
+    it('treats the window-background flag (0xC8000000) as None', () => {
+      createWorkingDb()
+      const hatch = new AcDbHatch()
+      // AutoCAD writes -939524096 (0xC8000000) for "None". The shared
+      // MLEADERSTYLE codec maps 0xC8 to ByBlock; for hatch background it must
+      // resolve to no background so pattern gaps stay transparent.
+      hatch.setImportedXData([
+        {
+          code: AcDbDxfCode.ExtendedDataRegAppName,
+          value: HATCH_BACKGROUND_COLOR_APP
+        },
+        { code: AcDbDxfCode.ExtendedDataInteger32, value: -939524096 },
+        { code: AcDbDxfCode.ExtendedDataAsciiString, value: '' },
+        { code: AcDbDxfCode.ExtendedDataAsciiString, value: '' }
+      ])
+
+      expect(hatch.backgroundColor).toBeUndefined()
+    })
+
+    it('still decodes a ByLayer background flag (0xC0000000)', () => {
+      createWorkingDb()
+      const hatch = new AcDbHatch()
+      hatch.setImportedXData([
+        {
+          code: AcDbDxfCode.ExtendedDataRegAppName,
+          value: HATCH_BACKGROUND_COLOR_APP
+        },
+        { code: AcDbDxfCode.ExtendedDataInteger32, value: (0xc0 << 24) >> 0 },
+        { code: AcDbDxfCode.ExtendedDataAsciiString, value: '' },
+        { code: AcDbDxfCode.ExtendedDataAsciiString, value: '' }
+      ])
+
+      expect(hatch.backgroundColor?.isByLayer).toBe(true)
+    })
+
     it('writes HATCHBACKGROUNDCOLOR XData when backgroundColor is set', () => {
       createWorkingDb()
       const hatch = new AcDbHatch()

@@ -63,7 +63,8 @@ import {
 import { acdbDrawTessellateOptions } from '../misc/AcDbDrawTessellate.js'
 import {
   acdbDecodeMLeaderStyleRawColor,
-  acdbEncodeMLeaderStyleRawColor
+  acdbEncodeMLeaderStyleRawColor,
+  RAW_COLOR_TYPE_WINDOW_BG
 } from '../misc/AcDbMLeaderStyleColorCodec.js'
 import { AcDbOsnapMode } from '../misc/AcDbOsnapMode.js'
 import { AcDbPredefinedAcadIsoPat } from '../misc/pat/AcDbPatPredefined.js'
@@ -1057,6 +1058,17 @@ export class AcDbHatch extends AcDbEntity {
     }
 
     if (raw == null) {
+      this._backgroundColor = undefined
+      this._backgroundColorSet = true
+      return
+    }
+
+    // AutoCAD encodes "None" (no pattern background) with the window-background
+    // raw-color flag (0xC8000000). The shared MLEADERSTYLE codec maps that flag
+    // to ByBlock, which would paint the hatch gaps with the resolved ByBlock
+    // colour (white outside a block reference) instead of leaving them
+    // transparent. For HATCHBACKGROUNDCOLOR the flag always means None.
+    if (((raw >>> 24) & 0xff) === RAW_COLOR_TYPE_WINDOW_BG) {
       this._backgroundColor = undefined
       this._backgroundColorSet = true
       return
