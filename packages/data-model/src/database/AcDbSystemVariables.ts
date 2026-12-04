@@ -129,6 +129,11 @@ export const AcDbSystemVariables = {
    */
   COMPARETOLERANCE: 'COMPARETOLERANCE',
   /**
+   * Size of the crosshair as a percentage of screen size (`CURSORSIZE`).
+   * Valid range is **1–100**; AutoCAD default is **5**. Saved in the registry.
+   */
+  CURSORSIZE: 'CURSORSIZE',
+  /**
    * Controls the display and behavior of dynamic input at the cursor, enabling or
    * disabling on-screen pointer and dimension input
    */
@@ -339,7 +344,10 @@ export const AcDbSystemVariables = {
   PDMODE: 'PDMODE',
   /** Point display size, expressed as an absolute value or viewport percentage. */
   PDSIZE: 'PDSIZE',
-  /** Pickbox half-size, in pixels, used for selection hit testing in the UI. */
+  /**
+   * Object selection target height, in device-independent pixels (`PICKBOX`).
+   * Valid range is **0–50**; AutoCAD default is **3**. Saved in the registry.
+   */
   PICKBOX: 'PICKBOX',
   /**
    * Controls group selection and associative hatch selection.

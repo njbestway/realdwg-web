@@ -30,6 +30,9 @@ import {
   ACDB_COMPARETOLERANCE_DEFAULT,
   ACDB_COMPARETOLERANCE_MAX,
   ACDB_COMPARETOLERANCE_MIN,
+  ACDB_CURSORSIZE_DEFAULT,
+  ACDB_CURSORSIZE_MAX,
+  ACDB_CURSORSIZE_MIN,
   ACDB_FILLETPOLYARC_DEFAULT,
   ACDB_FILLETPOLYARC_MAX,
   ACDB_FILLETPOLYARC_MIN,
@@ -60,6 +63,9 @@ import {
   ACDB_MIRRTEXT_DEFAULT,
   ACDB_MIRRTEXT_MAX,
   ACDB_MIRRTEXT_MIN,
+  ACDB_PICKBOX_DEFAULT,
+  ACDB_PICKBOX_MAX,
+  ACDB_PICKBOX_MIN,
   ACDB_PROJMODE_DEFAULT,
   ACDB_PROJMODE_MAX,
   ACDB_PROJMODE_MIN,
@@ -485,6 +491,16 @@ export class AcDbSysVarManager {
       type: 'number',
       isDbVar: true,
       defaultValue: ACDB_COMPARETOLERANCE_DEFAULT
+    })
+    /**
+     * Size of the crosshair as a percentage of screen size.
+     * Valid range is **1–100**. Saved in the registry. AutoCAD initial value is **5**.
+     */
+    this.registerVar({
+      name: AcDbSystemVariables.CURSORSIZE,
+      type: 'number',
+      isDbVar: false,
+      defaultValue: ACDB_CURSORSIZE_DEFAULT
     })
     /**
      * - 0: All Dynamic Input features, including dynamic prompts, off
@@ -1016,13 +1032,16 @@ export class AcDbSysVarManager {
       })()
     })
     /**
-     * Represents the half-size of the pickbox in pixels
+     * Object selection target height in device-independent pixels
+     * (`PICKBOX`). AutoCAD initial value is **3**; range **0–50**.
+     *
+     * @see https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Core/files/GUID-363698CF-C3DC-4770-81EF-CB09D86B3D3A.htm
      */
     this.registerVar({
       name: AcDbSystemVariables.PICKBOX,
       type: 'number',
       isDbVar: false,
-      defaultValue: 10
+      defaultValue: ACDB_PICKBOX_DEFAULT
     })
     /**
      * Controls group selection and associative hatch selection (`PICKSTYLE`):
@@ -1627,6 +1646,22 @@ export class AcDbSysVarManager {
           )
         }
         value = intVal
+      }
+      if (name === AcDbSystemVariables.PICKBOX.toLowerCase()) {
+        value = acdbCoerceIntegerSysVar(
+          'PICKBOX',
+          value,
+          ACDB_PICKBOX_MIN,
+          ACDB_PICKBOX_MAX
+        )
+      }
+      if (name === AcDbSystemVariables.CURSORSIZE.toLowerCase()) {
+        value = acdbCoerceIntegerSysVar(
+          'CURSORSIZE',
+          value,
+          ACDB_CURSORSIZE_MIN,
+          ACDB_CURSORSIZE_MAX
+        )
       }
       if (name === AcDbSystemVariables.COMPAREHATCH.toLowerCase()) {
         value = acdbCoerceIntegerSysVar(
