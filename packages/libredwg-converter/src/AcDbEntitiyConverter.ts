@@ -3,6 +3,7 @@ import {
   AcCmTransparency,
   AcDb2dPolyline,
   AcDb3dPolyline,
+  AcDb3dSolid,
   AcDb3PointAngularDimension,
   AcDbAlignedDimension,
   AcDbArc,
@@ -55,6 +56,7 @@ import {
   AcDbRasterImage,
   AcDbRasterImageClipBoundaryType,
   AcDbRay,
+  AcDbRegion,
   AcDbRotatedDimension,
   AcDbShape,
   AcDbSolid,
@@ -123,7 +125,9 @@ import type {
   DwgProxyEntity,
   DwgRadialDiameterDimensionEntity,
   DwgRayEntity,
+  DwgRegionEntity,
   DwgShapeEntity,
+  DwgSolid3dEntity,
   DwgSolidEntity,
   DwgSplineEdge,
   DwgSplineEntity,
@@ -276,6 +280,10 @@ export class AcDbEntityConverter {
   private createEntity(entity: DwgEntity): AcDbEntity | null {
     if (entity.type == '3DFACE') {
       return this.convertFace(entity as Dwg3dFaceEntity)
+    } else if (entity.type == '3DSOLID' || entity.type == 'REGION') {
+      return this.convertModelerGeometry(
+        entity as DwgSolid3dEntity | DwgRegionEntity
+      )
     } else if (entity.type == 'ARC') {
       return this.convertArc(entity as DwgArcEntity)
     } else if (entity.type == 'ATTDEF') {
@@ -381,6 +389,30 @@ export class AcDbEntityConverter {
     if (face.corner3) dbEntity.setVertexAt(2, face.corner3)
     if (face.corner4) dbEntity.setVertexAt(3, face.corner4)
     dbEntity.setEdgeInvisibilities(face.flag)
+    return dbEntity
+  }
+
+  private convertModelerGeometry(
+    entity: DwgSolid3dEntity | DwgRegionEntity
+  ): AcDb3dSolid | AcDbRegion {
+    if (entity.data != null && typeof entity.data !== 'string') {
+      throw new Error(
+        `${entity.type} data requires a libredwg-web version with ACIS payload support`
+      )
+    }
+    const options = {
+      satText: entity.data ?? '',
+      sabBytes: entity.sabBytes,
+      version: entity.version
+    }
+    const dbEntity =
+      entity.type === 'REGION'
+        ? new AcDbRegion(options)
+        : new AcDb3dSolid(options)
+    dbEntity.satCache =
+      entity.satCache == null ? undefined : entity.satCache !== 0
+    dbEntity.guid = entity.guid
+    dbEntity.historyObjectSoftId = entity.historyObjectSoftId
     return dbEntity
   }
 
@@ -776,16 +808,11 @@ export class AcDbEntityConverter {
             }
           }
         })
-        // One DWG boundary path is one closed cycle. buildFromEdges can
-        // fragment it when spline endpoints drift past the default
-        // connection tolerance (logo hatches often show 0.01–0.1 gaps).
-        // Prefer the rebuilt single loop when greedy matching succeeds;
-        // otherwise keep AutoCAD's edge order instead of partial loops.
-        const loops = AcGeLoop2d.buildFromEdges(edges)
-        if (loops.length === 1) {
-          dbEntity.add(loops[0])
-        } else if (edges.length > 0) {
-          dbEntity.add(new AcGeLoop2d(edges))
+        // One DWG boundary path is one closed cycle. Associative debris
+        // (disconnected edge scraps in one path) must not be concatenated
+        // into a single fillable loop — that invents huge bogus fills.
+        for (const loop of AcGeLoop2d.assembleHatchBoundaryLoops(edges)) {
+          dbEntity.add(loop)
         }
       }
     })

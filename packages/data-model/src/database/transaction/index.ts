@@ -12,6 +12,7 @@ export type {
 export type { AcDbDictionaryChangeEntry } from './AcDbChangeApplier.js'
 export { AcDbDatabaseTransaction } from './AcDbDatabaseTransaction.js'
 export { AcDbDatabaseTransactionManager } from './AcDbDatabaseTransactionManager.js'
+export { AcDbLookupObjectNotFoundError } from './AcDbLookupObjectNotFoundError.js'
 export {
   AcDbSnapshotIntegrityProbe,
   acdbFingerprintSnapshot

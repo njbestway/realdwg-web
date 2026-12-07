@@ -1,5 +1,29 @@
 # @mlightcad/geometry-engine
 
+## 3.16.16
+
+### Patch Changes
+
+- feat: adds AutoCAD-compatible ROLLOVERTIPS so hover tips follow the documented system variable, and fixes associative hatch tessellation by dropping incomplete edge scraps instead of inventing fill geometry that produced incorrect hatch islands
+- Updated dependencies
+  - @mlightcad/common@1.16.16
+
+## 3.16.15
+
+### Patch Changes
+
+- feat: maps LAYOUT plot settings from LibreDWG 0.9.10 so imported DWG layouts keep page setup, scale, shade-plot, and DXF group-70 flags, matching AutoCAD plot configuration on re-export
+- Updated dependencies
+  - @mlightcad/common@1.16.15
+
+## 3.16.14
+
+### Patch Changes
+
+- feat: renders ACIS solids and regions and shows 3D faces in shaded views, preserves 3D LINE elevation, bumps LibreDWG to 0.9.9 for ACIS SAB type support, and returns undefined for missing ids in openObject shortcuts
+- Updated dependencies
+  - @mlightcad/common@1.16.14
+
 ## 3.16.13
 
 ### Patch Changes
