@@ -68,7 +68,14 @@ export {
   acdbAcisWireframeSegmentsFromGeometry,
   acdbAcisWireframeSegmentsFromSab,
 } from './AcDbAcisWireframe.js'
-export { acdbAcisWireframeSegmentsFromSatText } from './AcDbAcisSatWireframe.js'
+export {
+  AcDbAcisSatTransformError,
+  acdbAcisApplyRigidTransformToSat
+} from './AcDbAcisSatTransformWriter.js'
+export {
+  acdbAcisSatModelSpaceTransform,
+  acdbAcisWireframeSegmentsFromSatText
+} from './AcDbAcisSatWireframe.js'
 export {
   acdbAcisBuildNodeTransforms,
   acdbAcisIdentityTransform,

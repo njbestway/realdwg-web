@@ -1,5 +1,21 @@
 # @mlightcad/geometry-engine
 
+## 3.16.21
+
+### Patch Changes
+
+- feat: tessellates supported straight-generator rotational spline surfaces so those faces render as solid geometry instead of incomplete wireframes, and draws nested XCLIP display-boundary frames outside block-line coalesce so clipped inserts keep visible clip frames. Also drops the forked emf-converter in favor of the upstream dependency path already used for OLE rasterization.
+- Updated dependencies
+  - @mlightcad/common@1.16.21
+
+## 3.16.20
+
+### Patch Changes
+
+- feat: imports ACIS SURFACE entities with shared modeler geometry and U/V isolines, and exports moved or rigidly transformed SAT/SAB solids and regions to DXF. Cloning bakes pending SAT transforms into the payload, unindexed ASM SAT curves keep Z=0, and SAT v700 wireframe extraction skips entity ID records so solids round-trip and render more reliably
+- Updated dependencies
+  - @mlightcad/common@1.16.20
+
 ## 3.16.19
 
 ### Patch Changes

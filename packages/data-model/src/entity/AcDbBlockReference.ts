@@ -687,7 +687,11 @@ export class AcDbBlockReference extends AcDbEntity {
     const rotation = new AcGeMatrix3d().makeRotationZ(this._rotation)
     const localToWcs = new AcGeMatrix3d().multiplyMatrices(extrusion, rotation)
 
-    const origin = this._position.clone()
+    // `_position` is OCS (same storage as DXF / {@link blockTransform}). Map it
+    // to WCS before applying the world matrix, then write OCS back below —
+    // otherwise extrusions like (0,0,-1) land at the mirrored insertion point
+    // after MOVE/ROTATE (Level symbols in drawings such as anteen.dwg).
+    const origin = this._position.clone().applyMatrix4(extrusion)
     const xAxisPoint = new AcGePoint3d(this._scaleFactors.x, 0, 0)
       .applyMatrix4(localToWcs)
       .add(origin)
@@ -729,7 +733,7 @@ export class AcDbBlockReference extends AcDbEntity {
     const ySign = yDot < 0 ? -1 : 1
     const zSign = localZAxis.z < 0 ? -1 : 1
 
-    this._position.copy(origin)
+    this._position.copy(origin).applyMatrix4(ocsInverse)
     this._normal.copy(normal)
     this._rotation = newRotation
     this._scaleFactors.set(
@@ -1075,8 +1079,23 @@ export class AcDbBlockReference extends AcDbEntity {
       if (first.x !== last.x || first.y !== last.y || first.z !== last.z) {
         frame.push({ ...first })
       }
-      const frameEntity = renderer.lines(frame)
-      if (frameEntity) {
+      // Nested INSERTs are often drawn while an outer block-template line
+      // coalesce is active. Coalesced line refs are not Object3D children —
+      // ask the renderer for a standalone drawable when it supports that.
+      renderer.beginStandalonePrimitives?.()
+      let frameEntity: ReturnType<AcGiRenderer['lines']> | undefined
+      try {
+        frameEntity = renderer.lines(frame)
+      } finally {
+        renderer.endStandalonePrimitives?.()
+      }
+      // Coalesced block-line stand-ins are not AcGiEntity drawables (no
+      // applyMatrix) and cannot be addChild'd. Do not require THREE's
+      // isObject3D — PDF and other AcGi backends are not Object3D.
+      if (
+        frameEntity &&
+        typeof (frameEntity as AcGiEntity).applyMatrix === 'function'
+      ) {
         drawable.addChild(frameEntity)
       }
     }

@@ -9,7 +9,12 @@ import {
   AcDbLine,
   AcDbPoint
 } from '../src/entity'
-import { AcDbOsnapMode, AcDbRenderingCache } from '../src/misc'
+import {
+  ACDB_SPATIAL_CLIP_USERDATA,
+  AcDbOsnapMode,
+  AcDbRenderingCache,
+  acdbSetBlockReferenceSpatialFilter
+} from '../src/misc'
 import { expectDetachedClone } from '../test-utils/cloneTestUtils'
 
 const createDb = () => {
@@ -416,6 +421,53 @@ describe('AcDbBlockReference', () => {
     expect(attr.position.y).toBeCloseTo(2)
   })
 
+  it('transforms OCS insertion through extrusion (0,0,-1) on rotate about origin', () => {
+    const db = createDb()
+    const block = createNamedBlock(db, 'LEVEL_BLOCK')
+    block.appendEntity(new AcDbLine({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }))
+
+    const blockRef = new AcDbBlockReference('LEVEL_BLOCK')
+    // OCS insertion; WCS origin is (-1000, 500) under extrusion (0,0,-1).
+    blockRef.position = new AcGePoint3d(1000, 500, 0)
+    blockRef.normal = { x: 0, y: 0, z: -1 }
+    blockRef.rotation = 0
+    db.tables.blockTable.modelSpace.appendEntity(blockRef)
+
+    const before = blockRef.geometricExtents
+    expect(before.min.x).toBeCloseTo(-1001, 8)
+    expect(before.max.x).toBeCloseTo(-1000, 8)
+
+    blockRef.transformBy(new AcGeMatrix3d().makeRotationZ(Math.PI / 2))
+
+    // WCS (-1000, 500) → (-500, -1000); OCS stores the inverse extrusion of that.
+    expect(blockRef.position.x).toBeCloseTo(500, 8)
+    expect(blockRef.position.y).toBeCloseTo(-1000, 8)
+    // Mirrored OCS recovers WCS +90° as OCS −90° (equivalent drawn orientation).
+    expect(blockRef.rotation).toBeCloseTo(-Math.PI / 2, 8)
+
+    const after = blockRef.geometricExtents
+    expect(after.min.x).toBeCloseTo(-500, 5)
+    expect(after.max.x).toBeCloseTo(-500, 5)
+    expect(after.min.y).toBeCloseTo(-1001, 5)
+    expect(after.max.y).toBeCloseTo(-1000, 5)
+  })
+
+  it('translates OCS insertion through extrusion (0,0,-1) on MOVE', () => {
+    const db = createDb()
+    createNamedBlock(db, 'LEVEL_MOVE')
+
+    const blockRef = new AcDbBlockReference('LEVEL_MOVE')
+    blockRef.position = new AcGePoint3d(1000, 500, 0)
+    blockRef.normal = { x: 0, y: 0, z: -1 }
+    db.tables.blockTable.modelSpace.appendEntity(blockRef)
+
+    blockRef.transformBy(new AcGeMatrix3d().makeTranslation(10, 20, 0))
+
+    // WCS (-1000, 500) + (10, 20) = (-990, 520) → OCS (990, 520).
+    expect(blockRef.position.x).toBeCloseTo(990, 8)
+    expect(blockRef.position.y).toBeCloseTo(520, 8)
+  })
+
   it('exposes geometry and attribute properties with working accessors', () => {
     const db = createDb()
     createNamedBlock(db, 'TEST_BLOCK')
@@ -619,6 +671,73 @@ describe('AcDbBlockReference', () => {
     const empty = missing.subWorldDraw(renderer as never)
     expect(renderer.group).toHaveBeenCalledWith([])
     expect(empty).toEqual({ children: [] })
+  })
+
+  it('draws XCLIP displayBoundary frames via standalone primitives', () => {
+    const db = createDb()
+    createNamedBlock(db, 'CLIPPED_BLOCK')
+
+    const blockRef = new AcDbBlockReference('CLIPPED_BLOCK')
+    db.tables.blockTable.modelSpace.appendEntity(blockRef)
+    acdbSetBlockReferenceSpatialFilter(blockRef, {
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 10, y: 10 }
+      ],
+      enabled: true
+    })
+
+    const frameEntity = { applyMatrix: jest.fn() }
+    const coalescedStandIn = { kind: 'coalesced-line' }
+    const addChild = jest.fn()
+    const beginStandalonePrimitives = jest.fn()
+    const endStandalonePrimitives = jest.fn()
+    const lines = jest
+      .fn()
+      .mockReturnValueOnce(frameEntity)
+      .mockReturnValueOnce(coalescedStandIn)
+    const drawable = {
+      userData: {},
+      addChild
+    }
+
+    const drawSpy = jest
+      .spyOn(AcDbRenderingCache.instance, 'draw')
+      .mockReturnValue(drawable as never)
+
+    const renderer = {
+      group: jest.fn((children: unknown[]) => ({ children })),
+      lines,
+      beginStandalonePrimitives,
+      endStandalonePrimitives
+    }
+
+    try {
+      const drawn = blockRef.subWorldDraw(renderer as never)
+      expect(drawn).toBe(drawable)
+      expect(drawable.userData).toMatchObject({
+        [ACDB_SPATIAL_CLIP_USERDATA]: expect.objectContaining({
+          displayBoundary: true
+        })
+      })
+      expect(beginStandalonePrimitives).toHaveBeenCalledTimes(1)
+      expect(endStandalonePrimitives).toHaveBeenCalledTimes(1)
+      expect(lines).toHaveBeenCalledTimes(1)
+      expect(addChild).toHaveBeenCalledWith(frameEntity)
+
+      // Coalesced stand-ins lack applyMatrix and must not be addChild'd.
+      addChild.mockClear()
+      beginStandalonePrimitives.mockClear()
+      endStandalonePrimitives.mockClear()
+      lines.mockClear()
+      drawable.userData = {}
+      blockRef.subWorldDraw(renderer as never)
+      expect(beginStandalonePrimitives).toHaveBeenCalledTimes(1)
+      expect(endStandalonePrimitives).toHaveBeenCalledTimes(1)
+      expect(addChild).not.toHaveBeenCalled()
+    } finally {
+      drawSpy.mockRestore()
+    }
   })
 
   it('writes INSERT fields and ATTRIB/SEQEND records in DXF output', () => {
