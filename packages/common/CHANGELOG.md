@@ -1,5 +1,17 @@
 # @mlightcad/common
 
+## 1.16.25
+
+### Patch Changes
+
+- feat: draws AutoCAD-style U/V isolines on planar surfaces and Coons isolines on non-planar surfaces so mesh faces show clearer surface parameterization. Also honors legacy $DWGCODEPAGE when UTF-8 decoding embeds U+FFFD, matching AutoCAD on mangled pre-2007 DXF exports that remain valid UTF-8 after replacement decode
+
+## 1.16.24
+
+### Patch Changes
+
+- fix: honors MTEXT extentsHeight (DXF group 43) for background masks and geometric extents, including annotative scale remapping, OBJECTSCALE seeding, and LibreDWG conversion. Also treats three-vertex wipeout clips as valid when LibreDWG omits the closing duplicate, and draws WIPEOUT frames in the entity colour without forcing the outline to inherit solid fill
+
 ## 1.16.23
 
 ### Patch Changes

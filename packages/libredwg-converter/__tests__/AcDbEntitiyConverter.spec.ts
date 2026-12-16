@@ -131,6 +131,22 @@ describe('libredwg AcDbEntityConverter', () => {
     expect(surface.vIsolineDensity).toBe(8)
   })
 
+  it('defaults missing SURFACE isoline densities to SURFU/SURFV (6)', () => {
+    acdbHostApplicationServices().workingDatabase = new AcDbDatabase()
+    const surface = new AcDbEntityConverter().convert({
+      type: 'SURFACE',
+      handle: 'SURFACE2',
+      layer: '0',
+      version: 2,
+      sabBytes: new Uint8Array([0x41])
+    } as never)
+
+    expect(surface).toBeInstanceOf(AcDbSurface)
+    if (!(surface instanceof AcDbSurface)) throw new Error('Expected SURFACE')
+    expect(surface.uIsolineDensity).toBe(6)
+    expect(surface.vIsolineDensity).toBe(6)
+  })
+
   it('reports an incompatible parser for REGION payload pointers', () => {
     expect(() =>
       new AcDbEntityConverter().convert({
@@ -864,6 +880,25 @@ describe('libredwg AcDbEntityConverter', () => {
 
     expect(result).toBeInstanceOf(AcDbMText)
     expect((result as AcDbMText).extentsWidth).toBeCloseTo(16.25)
+  })
+
+  it('converts MTEXT extentsHeight from libredwg entities', () => {
+    acdbHostApplicationServices().workingDatabase = new AcDbDatabase()
+    const converter = new AcDbEntityConverter()
+    const result = converter.convert({
+      type: 'MTEXT',
+      text: 'Note',
+      textHeight: 0.33333333333333304,
+      rectWidth: 5,
+      extentsWidth: 4.98,
+      extentsHeight: 0.44444444444444414,
+      insertionPoint: { x: 0, y: 0, z: 0 }
+    } as any)
+
+    expect(result).toBeInstanceOf(AcDbMText)
+    expect((result as AcDbMText).extentsHeight).toBeCloseTo(
+      0.44444444444444414
+    )
   })
 
   it('converts MTEXT line spacing factor and style', () => {

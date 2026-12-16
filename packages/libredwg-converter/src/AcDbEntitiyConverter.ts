@@ -419,7 +419,6 @@ export class AcDbEntityConverter {
     dbEntity.guid = entity.guid
     dbEntity.historyObjectSoftId = entity.historyObjectSoftId
     if (dbEntity instanceof AcDbSurface) {
-      // Optional until libredwg-web exposes isoline densities on DwgSurfaceEntity.
       const surfacePayload = entity as DwgModelerGeometryEntity & {
         uIsolineDensity?: number
         vIsolineDensity?: number
@@ -429,6 +428,15 @@ export class AcDbEntityConverter {
       }
       if (surfacePayload.vIsolineDensity != null) {
         dbEntity.vIsolineDensity = surfacePayload.vIsolineDensity
+      }
+      // LibreDWG omits 71/72 on some surface subclasses; AutoCAD still uses
+      // SURFU/SURFV (default 6) for wireframe isolines.
+      if (
+        dbEntity.uIsolineDensity == null &&
+        dbEntity.vIsolineDensity == null
+      ) {
+        dbEntity.uIsolineDensity = 6
+        dbEntity.vIsolineDensity = 6
       }
     }
     return dbEntity
@@ -1018,6 +1026,9 @@ export class AcDbEntityConverter {
     }
     if (mtext.extentsWidth != null && mtext.extentsWidth > 0) {
       dbEntity.extentsWidth = mtext.extentsWidth
+    }
+    if (mtext.extentsHeight != null && mtext.extentsHeight > 0) {
+      dbEntity.extentsHeight = mtext.extentsHeight
     }
     // Background mask (DXF groups 90 / 63 / 45 / 441) — object-level only.
     const backgroundFlags = mtext.backgroundFill ?? 0
